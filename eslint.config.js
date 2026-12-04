@@ -40,6 +40,7 @@ export default tseslint.config(
         // el código dentro de page.evaluate() corre en el navegador
         window: 'readonly',
         document: 'readonly',
+        localStorage: 'readonly',
         btoa: 'readonly',
         atob: 'readonly',
         File: 'readonly',
