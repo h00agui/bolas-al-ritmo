@@ -47,6 +47,8 @@ const parseTime = (txt: string): number | null => {
   return (m[1] ? +m[1] * 60 : 0) + +m[2];
 };
 const STORE = 'bolas-al-ritmo:v2';
+// Revisión de lo guardado: al subirla, lo guardado por versiones anteriores se migra en loadStored().
+const STORE_REV = 3;
 
 // ---------- estado ----------
 let project: Project = defaultProject();
@@ -595,7 +597,13 @@ function persist(): void {
   try {
     localStorage.setItem(
       STORE,
-      JSON.stringify({ music: project.music, sound: project.sound, style: project.style, transcribeOpts }),
+      JSON.stringify({
+        rev: STORE_REV,
+        music: project.music,
+        sound: project.sound,
+        style: project.style,
+        transcribeOpts,
+      }),
     );
   } catch {}
 }
@@ -611,6 +619,8 @@ function loadStored(): void {
         style: s.style,
       });
       project.music.tracks = 'all';
+      // rev < 3: guardado cuando el modo por defecto era «Plataformas» (2D); ahora es el Circuito 3D
+      if (((s.rev as number | undefined) ?? 0) < 3) project.style.mode = DEFAULT_STYLE.mode;
       if (s.transcribeOpts) transcribeOpts = { ...transcribeOpts, ...s.transcribeOpts };
     }
   } catch {}

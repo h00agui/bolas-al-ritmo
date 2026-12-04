@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.8.2 — 2026-12-04
+
+- Los ajustes guardados por versiones anteriores pasan al **Circuito 3D** al abrir la app (antes se quedaban en el modo «Plataformas» 2D que era el predeterminado entonces).
+
 ## 0.8.1 — 2026-12-04
 
 - **Botón de actualizar en la app de escritorio**: fila _Versión x · Buscar actualizaciones_ en la cabecera, con el progreso de la descarga y un botón _Reiniciar e instalar_ cuando la versión nueva está lista (la portable enlaza a la página de descargas).

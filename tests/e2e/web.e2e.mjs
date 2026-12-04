@@ -181,6 +181,22 @@ console.log(
   await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   'px',
 );
+// Migración de lo guardado: un estado de una versión anterior (sin rev) en modo 2D pasa al Circuito 3D;
+// uno reciente (rev 3) conserva el modo elegido.
+for (const [stored, want] of [
+  [{ style: { mode: 'platforms' } }, 'platforms3d'],
+  [{ rev: 3, style: { mode: 'platforms' } }, 'platforms'],
+]) {
+  const g = await browser.newPage();
+  await g.evaluateOnNewDocument((v) => localStorage.setItem('bolas-al-ritmo:v2', v), JSON.stringify(stored));
+  await g.goto('http://localhost:8765/', { waitUntil: 'networkidle0' });
+  await g.waitForFunction(() => window.__bolas && window.__bolas.state.hits.length > 0, { timeout: 30000 });
+  const mode = await g.evaluate(() => window.__bolas.state.project.style.mode);
+  console.log('migración', JSON.stringify(stored), '→', mode);
+  if (mode !== want) throw new Error(`migración de lo guardado: esperaba ${want}, salió ${mode}`);
+  await g.close();
+}
+
 const real = errors.filter((e) => !/favicon|404/.test(e));
 console.log(real.length ? 'consola:\n' + real.join('\n') : 'consola: sin errores');
 await browser.close();
