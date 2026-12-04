@@ -1,22 +1,18 @@
 // Exportación de vídeo en el navegador: WebCodecs (H.264 + AAC/Opus) con mp4-muxer; si el
 // navegador no puede codificar, grabación en tiempo real con MediaRecorder.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { renderHits } from '@core/audio/sampler.ts';
-import type { Instrument } from '@core/audio/instruments.ts';
-import type { Mode } from '@core/modes/index.ts';
-import { prepareHud, type DrawEnv } from '@core/scene/draw.ts';
-import type { SceneStyle } from '@core/scene/style.ts';
+import type { Ctx, DrawEnv } from '@core/scene/draw.ts';
 import { FPS, SAMPLE_RATE, VIDEO_H as H, VIDEO_W as W } from '@core/types.ts';
-import type { Hit, SoundSettings } from '@core/types.ts';
 
+/** Lo que hay que exportar: una canción o una compilación, siempre con la misma interfaz (ver timeline.ts). */
 export interface ExportJob {
-  hits: Hit[];
   duration: number;
-  plan: unknown;
-  style: SceneStyle;
-  mode: Mode<unknown>;
-  instrument: Instrument;
-  sound: SoundSettings;
+  /** PCM estéreo de todo el vídeo */
+  renderAudio(onProgress: (p: number) => void | Promise<void>): Promise<[Float32Array, Float32Array]>;
+  /** carga lo que necesite el dibujo (escena WebGL, logos) */
+  prepare(env: DrawEnv): Promise<void>;
+  /** dibuja el instante t (s) en un lienzo de 1080×1920 */
+  draw(ctx: Ctx, t: number, env: DrawEnv): void;
   onProgress: (p: number, text: string) => void;
   isCancelled: () => boolean;
   loadImage?: DrawEnv['loadImage'];
@@ -76,7 +72,7 @@ export async function canExportFast(): Promise<boolean> {
 }
 
 async function renderAudio(job: ExportJob): Promise<[Float32Array, Float32Array]> {
-  return renderHits(job.hits, job.instrument, job.sound, job.duration, SAMPLE_RATE, async (p) => {
+  return job.renderAudio(async (p) => {
     job.onProgress(0.08 * p, 'Tocando las notas…');
     await sleep(0);
   });
@@ -122,13 +118,12 @@ async function exportWebCodecs(
   const c = makeCanvas(W, H);
   const x = c.getContext('2d', { alpha: false })!;
   const env: DrawEnv = { makeCanvas, cache: {}, fps: FPS, loadImage: job.loadImage };
-  await job.mode.prepare?.(env);
-  await prepareHud(job.style, env);
+  await job.prepare(env);
   const t0 = performance.now();
   for (let i = 0; i < nF; i++) {
     if (job.isCancelled()) throw new Error('cancel');
     if (err) throw err;
-    job.mode.draw(x, i / FPS, job.plan, job.style, env);
+    job.draw(x, i / FPS, env);
     const vf = new VideoFrame(c, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
     venc.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
     vf.close();
@@ -165,9 +160,8 @@ async function exportRealtime(job: ExportJob, ctx: AudioContext): Promise<Export
   document.body.appendChild(c);
   const x = c.getContext('2d')!;
   const env: DrawEnv = { makeCanvas, cache: {}, fps: 60, loadImage: job.loadImage };
-  await job.mode.prepare?.(env);
-  await prepareHud(job.style, env);
-  job.mode.draw(x, 0, job.plan, job.style, env);
+  await job.prepare(env);
+  job.draw(x, 0, env);
   const ab = ctx.createBuffer(2, L.length, SAMPLE_RATE);
   ab.copyToChannel(L as Float32Array<ArrayBuffer>, 0);
   ab.copyToChannel(R as Float32Array<ArrayBuffer>, 1);
@@ -193,7 +187,7 @@ async function exportRealtime(job: ExportJob, ctx: AudioContext): Promise<Export
         if (job.isCancelled()) return reject(new Error('cancel'));
         const tt = ctx.currentTime - at0;
         if (tt >= job.duration) return resolve();
-        job.mode.draw(x, Math.max(0, tt), job.plan, job.style, env);
+        job.draw(x, Math.max(0, tt), env);
         job.onProgress(
           Math.max(0, tt) / job.duration,
           `Grabando en tiempo real… ${Math.round((100 * Math.max(0, tt)) / job.duration)} %`,

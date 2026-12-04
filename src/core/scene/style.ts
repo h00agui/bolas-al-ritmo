@@ -65,6 +65,8 @@ export interface SceneStyle {
   ballColor2: string; // segundo color (vetas de la canica)
   trail3d: number; // 0..1 largo de la estela
   railColor: string; // color de neón de los carriles
+  keyLook: 'neon' | 'madera' | 'metal' | 'pastel'; // aspecto de las teclas
+  railStyle: 'tubo' | 'alambre'; // tubería transparente de neón o raíl de alambre cromado
 }
 
 export const DEFAULT_STYLE: SceneStyle = {
@@ -124,6 +126,8 @@ export const DEFAULT_STYLE: SceneStyle = {
   ballColor2: '#ffffff',
   trail3d: 0.45,
   railColor: '#35e0ff',
+  keyLook: 'neon',
+  railStyle: 'tubo',
 };
 
 /** Color de cada choque según el modo de color. */

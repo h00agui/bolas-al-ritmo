@@ -1,6 +1,7 @@
 // Audio en el navegador: carga de instrumentos (Web Audio decodifica los mp3) y reproducción en vivo
 // de los choques con la misma envolvente, paneo y reverb que la exportación.
 import { loadInstrument, type Instrument } from '@core/audio/instruments.ts';
+import { clickGain, makeClick } from '@core/audio/click.ts';
 import { makeImpulseResponse } from '@core/audio/reverb.ts';
 import { noteHold, pitchPan, velocityGain } from '@core/audio/sampler.ts';
 import { nearestSample } from '@core/audio/instruments.ts';
@@ -63,6 +64,7 @@ export class LivePlayer {
   private hits: Hit[] = [];
   private inst: Instrument | null = null;
   private sound: SoundSettings | null = null;
+  private clickBuf: AudioBuffer | null = null;
 
   /** Crea o reanuda el contexto. Llamar desde un gesto del usuario. */
   async ensure(): Promise<boolean> {
@@ -153,6 +155,19 @@ export class LivePlayer {
     const ctx = this.ctx!;
     const inst = this.inst!;
     const sound = this.sound!;
+    if (sound.click > 0.001) {
+      if (!this.clickBuf) {
+        const data = makeClick(ctx.sampleRate);
+        this.clickBuf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+        this.clickBuf.copyToChannel(f32(data), 0);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = this.clickBuf;
+      const g = ctx.createGain();
+      g.gain.value = clickGain(sound.click, hit.strength);
+      src.connect(g).connect(this.dry!);
+      src.start(when);
+    }
     for (const n of hit.notes) {
       const sm = nearestSample(inst, n.midi);
       const src = ctx.createBufferSource();

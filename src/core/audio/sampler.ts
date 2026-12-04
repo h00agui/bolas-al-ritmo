@@ -3,6 +3,7 @@
 import type { Hit, SoundSettings } from '../types.ts';
 import { SAMPLE_RATE } from '../types.ts';
 import { type Instrument, nearestSample } from './instruments.ts';
+import { clickGain, makeClick } from './click.ts';
 import { convolveStereo, makeImpulseResponse } from './reverb.ts';
 
 export const DEFAULT_SOUND: SoundSettings = {
@@ -11,6 +12,7 @@ export const DEFAULT_SOUND: SoundSettings = {
   reverb: 0.25,
   sustain: 'ring',
   release: 0.35,
+  click: 0.35,
 };
 
 /** Ganancia según la fuerza con que se toca (0..1). */
@@ -39,8 +41,19 @@ export async function renderHits(
   const n = Math.ceil(duration * sampleRate);
   const dry: [Float32Array, Float32Array] = [new Float32Array(n), new Float32Array(n)];
   const release = Math.max(0.02, sound.release);
+  const click = sound.click > 0.001 ? makeClick(sampleRate) : null;
   let count = 0;
   for (const hit of hits) {
+    if (click) {
+      // el «toc» de la bola, una vez por choque, un poco antes del ataque de la nota
+      const g = clickGain(sound.click, hit.strength);
+      const s0 = Math.round(hit.t * sampleRate);
+      const m = Math.min(click.length, n - s0);
+      for (let i = 0; i < m; i++) {
+        dry[0][s0 + i] += click[i] * g;
+        dry[1][s0 + i] += click[i] * g;
+      }
+    }
     for (const note of hit.notes) {
       const srcMidi = nearestSample(instrument, note.midi);
       const src = instrument.samples.get(srcMidi);

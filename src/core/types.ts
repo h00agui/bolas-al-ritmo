@@ -65,6 +65,7 @@ export interface SoundSettings {
   reverb: number; // 0..1
   sustain: 'midi' | 'ring'; // duración del MIDI o dejar sonar
   release: number; // s
+  click: number; // 0..1 golpe de la bola al chocar (ASMR)
 }
 
 export const SAMPLE_RATE = 48000;

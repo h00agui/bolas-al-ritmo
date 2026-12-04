@@ -168,6 +168,10 @@
             <label for="reverb">Reverb</label
             ><input type="range" id="reverb" min="0" max="1" step="0.05" /><output id="reverbV"></output>
           </div>
+          <div class="row">
+            <label for="click">Golpe de la bola (ASMR)</label
+            ><input type="range" id="click" min="0" max="1" step="0.05" /><output id="clickV"></output>
+          </div>
           <div class="row two">
             <label for="sustain">Duración de las notas</label>
             <select id="sustain">
@@ -273,6 +277,22 @@
             <div data-mode="platforms3d" class="row two">
               <label for="railColor">Color de los carriles (neón)</label>
               <div class="swatches"><input type="color" id="railColor" /></div>
+            </div>
+            <div data-mode="platforms3d" class="row two">
+              <label for="keyLook">Aspecto de las teclas</label>
+              <select id="keyLook">
+                <option value="neon">Oscuras con neón</option>
+                <option value="madera">Madera (marimba)</option>
+                <option value="metal">Metal (vibráfono)</option>
+                <option value="pastel">Color pastel</option>
+              </select>
+            </div>
+            <div data-mode="platforms3d" class="row two">
+              <label for="railStyle">Carriles</label>
+              <select id="railStyle">
+                <option value="tubo">Tubería transparente con neón</option>
+                <option value="alambre">Raíl de alambre cromado</option>
+              </select>
             </div>
             <div data-mode="platforms3d" class="row">
               <label for="trail3d">Estela de la bola</label
@@ -488,6 +508,76 @@
           </div>
           <div class="btns">
             <button class="btn" type="button" id="reset">Volver al estilo inicial</button>
+          </div>
+        </div>
+
+        <div class="panel wide" id="compPanel">
+          <h2>Compilación de tramos</h2>
+          <p class="msg">
+            El formato que arrasa en las cuentas de bolas musicales: un vídeo de un minuto con 6–8 trozos de
+            canciones conocidas (o la misma melodía con varios instrumentos), numerados, con una pregunta fija
+            arriba y un cierre que pide comentarios. Cada tramo guarda su canción, su trozo, su instrumento y
+            su aspecto.
+          </p>
+          <div class="row two">
+            <label for="compEnabled">Crear la compilación al descargar</label
+            ><input type="checkbox" id="compEnabled" />
+          </div>
+          <div class="btns">
+            <button class="btn" type="button" id="compAdd">Añadir la canción actual como tramo</button>
+            <button class="btn" type="button" id="compInstruments">Comparativa de instrumentos…</button>
+          </div>
+          <div id="compInstPick" class="pick" hidden></div>
+          <ol class="segs" id="compList"></ol>
+          <p class="msg" id="compInfo"></p>
+          <div class="grid2">
+            <div class="row two">
+              <label for="compTitle">Pregunta fija arriba</label
+              ><input type="text" id="compTitle" maxlength="48" />
+            </div>
+            <div class="row two">
+              <label for="compLabels">Rótulo de cada tramo</label>
+              <select id="compLabels">
+                <option value="numero">Número grande</option>
+                <option value="numero+nombre">Número y nombre (a máquina)</option>
+                <option value="nombre">Solo el nombre</option>
+                <option value="nada">Nada</option>
+              </select>
+            </div>
+            <div class="row two">
+              <label for="compTransition">Corte entre tramos</label>
+              <select id="compTransition">
+                <option value="blanco">Fundido a blanco</option>
+                <option value="negro">Fundido a negro</option>
+                <option value="corte">Corte seco</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="compGap">Pausa entre tramos</label
+              ><input type="range" id="compGap" min="0" max="1.5" step="0.05" /><output
+                id="compGapV"
+              ></output>
+            </div>
+            <div class="row">
+              <label for="compTail">Cola tras la última nota</label
+              ><input type="range" id="compTail" min="0.5" max="3" step="0.1" /><output
+                id="compTailV"
+              ></output>
+            </div>
+            <div class="row two">
+              <label for="compVary">Variar bola, teclas y carriles en cada tramo</label
+              ><input type="checkbox" id="compVary" />
+            </div>
+            <div class="row two">
+              <label for="compOutro">Cierre (líneas separadas con «/»)</label
+              ><input type="text" id="compOutro" maxlength="90" />
+            </div>
+            <div class="row">
+              <label for="compOutroSeconds">Duración del cierre</label
+              ><input type="range" id="compOutroSeconds" min="1" max="5" step="0.5" /><output
+                id="compOutroSecondsV"
+              ></output>
+            </div>
           </div>
         </div>
 

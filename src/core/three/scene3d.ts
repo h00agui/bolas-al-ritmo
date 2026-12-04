@@ -34,6 +34,8 @@ const PLAN_STYLE_KEYS: (keyof SceneStyle)[] = [
   'ballColorFixed',
   'ballColor2',
   'railColor',
+  'keyLook',
+  'railStyle',
   'seed',
 ];
 const TRAIL_N = 40; // muestras de la estela
@@ -379,6 +381,24 @@ export class Scene3D {
         clearcoat: 0.9,
         clearcoatRoughness: 0.15,
       });
+      // otros aspectos: cuerpo de madera, de metal o de color pastel (sin reborde de neón); al golpe
+      // se encienden igual, del color de su nota
+      const look = st.keyLook ?? 'neon';
+      if (look === 'madera') {
+        bodyMat.color.set(piece.black ? 0x6b4423 : 0xc98f55);
+        bodyMat.roughness = 0.55;
+        bodyMat.clearcoat = 0.35;
+      } else if (look === 'metal') {
+        bodyMat.color.set(piece.black ? 0x8a8f96 : 0xd9dde2);
+        bodyMat.metalness = 0.92;
+        bodyMat.roughness = 0.28;
+        bodyMat.clearcoat = 0;
+      } else if (look === 'pastel') {
+        bodyMat.color.copy(noteCol).lerp(new THREE.Color(0xffffff), piece.black ? 0.25 : 0.55);
+        bodyMat.roughness = 0.5;
+        bodyMat.clearcoat = 0.4;
+      }
+      const neonRim = look === 'neon';
       const group = new THREE.Group();
       group.position.copy(contact).addScaledVector(n, -th / 2);
       // la bola pisa a 0,42·len del borde delantero; la bisagra queda en el extremo de atrás (hacia la pared)
@@ -387,6 +407,7 @@ export class Scene3D {
       // reborde: tubitos de neón sobre las aristas del cuerpo oscuro
       const rim = new THREE.Mesh(frameGeometry(wd, th, len, 0.022), rimMat);
       rim.position.z = len / 2;
+      rim.visible = neonRim;
       pivot.add(rim);
       const body = new THREE.Mesh(new RoundedBoxGeometry(wd, th, len, 2, 0.02), bodyMat);
       body.position.z = len / 2;
@@ -467,9 +488,14 @@ export class Scene3D {
       this.root.add(mesh);
       return { mesh, glow, s, lit: false };
     };
+    const wire = st.railStyle === 'alambre';
     for (const rail of plan.rails) {
       const pts = rail.pts;
       if (pts.length < 2) continue;
+      if (wire) {
+        this.buildWireRail(plan, rail, addBracket);
+        continue;
+      }
       const cum = new Float32Array(pts.length);
       for (let i = 1; i < pts.length; i++)
         cum[i] =
@@ -548,6 +574,86 @@ export class Scene3D {
       const trail = new Trail();
       this.scene.add(trail.mesh);
       this.trails.push(trail);
+    }
+  }
+
+  /**
+   * Raíl de alambre cromado (como en los marble runs clásicos): dos varillas finas por debajo de la bola,
+   * a ambos lados, unidas por travesaños. «Abajo» es la gravedad proyectada perpendicular al recorrido,
+   * así que en los rizos las varillas quedan por dentro (la bola rueda por fuera), que es lo que se lee bien.
+   */
+  private buildWireRail(
+    plan: CircuitPlan,
+    rail: Rail,
+    addBracket: (x: number, y: number, z: number) => void,
+  ): void {
+    const pts = rail.pts;
+    const cum = new Float32Array(pts.length);
+    for (let i = 1; i < pts.length; i++)
+      cum[i] =
+        cum[i - 1] +
+        Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
+    this.railObjs.push({ rail, cum, tubes: [], lit: false });
+    const step = Math.max(1, Math.floor(pts.length / 320));
+    const idxs = pts.map((_, i) => i).filter((i) => i % step === 0 || i === pts.length - 1);
+    const center = idxs.map((i) => new THREE.Vector3(pts[i][0], pts[i][1], pts[i][2]));
+    if (center.length < 2) return;
+    const r = plan.r;
+    const half = 0.62 * r; // separación de cada varilla al centro
+    const depth = Math.sqrt(Math.max(0.05, r * r - half * half)) * 0.92; // la bola apoya en las dos
+    const down = new THREE.Vector3(0, -1, 0);
+    const T = new THREE.Vector3();
+    const D = new THREE.Vector3();
+    const lastD = new THREE.Vector3(0, -1, 0);
+    const side = new THREE.Vector3();
+    const rails: THREE.Vector3[][] = [[], []];
+    const tiesAt: { c: THREE.Vector3; s: THREE.Vector3 }[] = [];
+    let acc = 0.3;
+    for (let i = 0; i < center.length; i++) {
+      const p0 = center[Math.max(0, i - 1)];
+      const p1 = center[Math.min(center.length - 1, i + 1)];
+      T.subVectors(p1, p0).normalize();
+      D.copy(down).addScaledVector(T, -down.dot(T));
+      if (D.lengthSq() < 0.05) D.copy(lastD);
+      else D.normalize();
+      lastD.copy(D);
+      side.crossVectors(T, D).normalize();
+      const base = center[i].clone().addScaledVector(D, depth);
+      rails[0].push(base.clone().addScaledVector(side, half));
+      rails[1].push(base.clone().addScaledVector(side, -half));
+      if (i > 0) acc += center[i].distanceTo(center[i - 1]);
+      if (acc >= 0.32) {
+        acc = 0;
+        tiesAt.push({ c: base, s: side.clone() });
+      }
+    }
+    for (const line of rails) {
+      const curve = new THREE.CatmullRomCurve3(line, false, 'centripetal');
+      const mesh = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, Math.min(800, line.length), 0.03, 8, false),
+        this.chrome,
+      );
+      mesh.castShadow = true;
+      this.root.add(mesh);
+    }
+    const tieGeo = new THREE.CylinderGeometry(0.022, 0.022, 2 * half + 0.06, 8);
+    tieGeo.rotateZ(Math.PI / 2);
+    const xAxis = new THREE.Vector3(1, 0, 0);
+    for (const { c, s } of tiesAt) {
+      const tie = new THREE.Mesh(tieGeo, this.chrome);
+      tie.position.copy(c);
+      tie.quaternion.setFromUnitVectors(xAxis, s);
+      tie.castShadow = true;
+      this.root.add(tie);
+    }
+    // patas a la pared cada ~2,5 unidades
+    let a2 = 1.0;
+    for (let i = 1; i < center.length; i++) {
+      a2 += center[i].distanceTo(center[i - 1]);
+      if (a2 >= 2.5) {
+        a2 = 0;
+        addBracket(center[i].x, center[i].y - depth - 0.03, center[i].z);
+      }
     }
   }
 

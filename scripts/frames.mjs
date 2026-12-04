@@ -79,6 +79,12 @@ await page.evaluate((m) => window.__bolas.setMusic(m), music);
 await page.evaluate((m) => window.__bolas.setMode(m), mode);
 await page.evaluate((s) => window.__bolas.setStyle(s), style);
 await page.evaluate(() => window.__bolas.ready);
+// --pre '<js>': código que se evalúa antes de las capturas (p. ej. añadir tramos de compilación)
+const preCode = arg('pre', '');
+if (preCode) {
+  await page.evaluate(preCode);
+  await page.evaluate(() => window.__bolas.ready);
+}
 await new Promise((r) => setTimeout(r, 800));
 fs.mkdirSync(outDir, { recursive: true });
 const cv = await page.$('#cv');

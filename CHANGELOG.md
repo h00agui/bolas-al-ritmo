@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.9.0 — 2026-12-04
+
+Tras analizar la cuenta de referencia (@jonhblend07: 615 mil seguidores; sus vídeos de 1–19 millones de reproducciones son compilaciones de un minuto con 6–8 melodías conocidas numeradas, una pregunta fija arriba y un cierre que pide comentarios; fondo claro de estudio, canica de cristal, raíles de alambre cromado y pads de distinto material en cada tramo, sonido ASMR):
+
+- **Compilación de tramos**: panel nuevo para encadenar varias canciones (o la misma melodía con varios instrumentos) en un vídeo, con número grande o nombre escrito a máquina en cada tramo, pregunta fija en píldora, fundido entre tramos, pausa y cola ajustables, cierre con texto y variación automática de bola, teclas y carriles por tramo. Cada tramo guarda su canción recortada, su trozo, su instrumento y su aspecto; _Ver_ lo carga en la vista previa con sus rótulos y _Actualizar_ guarda los cambios.
+- **Aspecto de las teclas**: oscuras con neón (como hasta ahora), madera, metal o color pastel. **Carriles de alambre cromado** (dos varillas con travesaños bajo la bola) como alternativa a la tubería de neón.
+- **Golpe de la bola (ASMR)**: un «toc» corto generado bajo cada nota, con ajuste en Sonido (vista previa y exportación).
+- Exportación reorganizada en «trabajos» (una canción o una compilación) con la misma interfaz; `scripts/frames.mjs --pre` para preparar la página antes de capturar.
+
 ## 0.8.2 — 2026-12-04
 
 - Los ajustes guardados por versiones anteriores pasan al **Circuito 3D** al abrir la app (antes se quedaban en el modo «Plataformas» 2D que era el predeterminado entonces).

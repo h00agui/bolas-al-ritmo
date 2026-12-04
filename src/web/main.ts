@@ -14,6 +14,20 @@ import { VIDEO_H as H, VIDEO_W as W } from '@core/types.ts';
 import type { Hit, MusicSettings, Score, SoundSettings } from '@core/types.ts';
 import { LivePlayer, fetchInstrument } from './audio.ts';
 import { exportVideo, type ExportResult } from './export.ts';
+import { compilationJob, singleJob } from './timeline.ts';
+import {
+  buildTimeline,
+  describeTimeline,
+  normalizeCompilation,
+  segmentId,
+  segmentStyle,
+  trimScore,
+  DEFAULT_COMPILATION,
+  SEGMENT_SECONDS,
+  type Compilation,
+  type Segment,
+} from '@core/compilation.ts';
+import { drawCompilationHud } from '@core/scene/compHud.ts';
 import {
   canShareFiles,
   desktop,
@@ -66,6 +80,8 @@ let lastResult: ExportResult | null = null;
 let lastName = '';
 let instrument: Instrument | null = null;
 const player = new LivePlayer();
+let comp: Compilation = { ...DEFAULT_COMPILATION, segments: [] };
+let selSeg: string | null = null; // tramo que se está viendo en la vista previa (para sus rótulos)
 
 const PRESETS: Record<string, { name: string; style: Partial<SceneStyle> }> = {
   noche: {
@@ -193,7 +209,16 @@ function drawFrame(): void {
   const s = cv.width / W;
   ctx.setTransform(s, 0, 0, s, 0, 0);
   try {
-    getMode(project.style.mode).draw(ctx, t, plan, project.style, previewEnv);
+    const k = selSeg && comp.enabled ? comp.segments.findIndex((sg) => sg.id === selSeg) : -1;
+    // en un tramo, la pregunta de la compilación sustituye al título del estilo
+    const style = k >= 0 ? { ...project.style, title: '', subtitle: '' } : project.style;
+    getMode(project.style.mode).draw(ctx, t, plan, style, previewEnv);
+    if (k >= 0) {
+      // así se ve cómo quedan la pregunta y el número de este tramo
+      const seg = comp.segments[k];
+      const one = { k, start: 0, duration, hits, style: project.style, seg };
+      drawCompilationHud(ctx, comp, { segments: [one], duration, outroStart: duration }, t);
+    }
   } catch (e) {
     console.error(e);
   }
@@ -272,6 +297,8 @@ function setScore(s: Score | null, kind: Project['source']): void {
   project.source = kind;
   project.music.start = 0;
   t = 0;
+  selSeg = null; // la vista previa ya no es un tramo de la compilación
+  renderCompList();
   if (s) {
     project.name = s.name;
     if (!project.style.title && s.source === 'midi' && s.name && s.name !== 'midi') project.style.title = '';
@@ -530,6 +557,7 @@ async function doExport(): Promise<void> {
   stop();
   exporting = true;
   cancelFlag = false;
+  lastResult = null;
   ($('export') as HTMLButtonElement).disabled = true;
   $('cancel').hidden = false;
   $('bar').hidden = false;
@@ -537,10 +565,24 @@ async function doExport(): Promise<void> {
   $('exportMsg').className = 'msg';
   progress(0, 'Preparando…');
   try {
-    const inst = await ensureInstrument();
     const t0 = performance.now();
-    const res = await exportVideo(
-      {
+    let job: ReturnType<typeof singleJob> | ReturnType<typeof compilationJob>;
+    let outName: string;
+    if (comp.enabled && comp.segments.length) {
+      // compilación: hacen falta los instrumentos de todos los tramos
+      const ids = [...new Set(comp.segments.map((sg) => sg.sound.instrument))];
+      const insts = new Map<string, Instrument>();
+      busy('Cargando instrumentos…');
+      try {
+        for (const id of ids) insts.set(id, await fetchInstrument(id));
+      } finally {
+        busy('');
+      }
+      job = compilationJob(comp, insts);
+      outName = `${slug(comp.title || 'compilacion')}-${comp.segments.length}-tramos`;
+    } else {
+      const inst = await ensureInstrument();
+      job = singleJob({
         hits,
         duration,
         plan,
@@ -548,17 +590,19 @@ async function doExport(): Promise<void> {
         mode: getMode(project.style.mode),
         instrument: inst,
         sound: project.sound,
-        onProgress: progress,
-        isCancelled: () => cancelFlag,
-      },
+      });
+      outName = `${slug(project.style.title || project.name)}-bolas`;
+    }
+    const res = await exportVideo(
+      { ...job, onProgress: progress, isCancelled: () => cancelFlag, loadImage },
       player.ctx,
     );
     lastResult = res;
-    lastName = `${slug(project.style.title || project.name)}-bolas.${res.ext}`;
+    lastName = `${outName}.${res.ext}`;
     const out = $<HTMLVideoElement>('out');
     if (out.src) URL.revokeObjectURL(out.src);
     out.src = URL.createObjectURL(res.blob);
-    out.addEventListener('loadedmetadata', () => (out.currentTime = Math.min(2, duration / 3)), {
+    out.addEventListener('loadedmetadata', () => (out.currentTime = Math.min(2, job.duration / 3)), {
       once: true,
     });
     $('result').hidden = false;
@@ -603,6 +647,7 @@ function persist(): void {
         sound: project.sound,
         style: project.style,
         transcribeOpts,
+        comp,
       }),
     );
   } catch {}
@@ -622,6 +667,7 @@ function loadStored(): void {
       // rev < 3: guardado cuando el modo por defecto era «Plataformas» (2D); ahora es el Circuito 3D
       if (((s.rev as number | undefined) ?? 0) < 3) project.style.mode = DEFAULT_STYLE.mode;
       if (s.transcribeOpts) transcribeOpts = { ...transcribeOpts, ...s.transcribeOpts };
+      if (s.comp) comp = normalizeCompilation(s.comp as Partial<Compilation>);
     }
   } catch {}
 }
@@ -654,6 +700,210 @@ async function downloadMidi(): Promise<void> {
   if (!score) return;
   const bytes = writeMidi(score.notes, score.name);
   await saveFile(new Blob([bytes as BlobPart], { type: 'audio/midi' }), `${slug(score.name)}.mid`);
+}
+
+// ---------- compilación de tramos ----------
+/** Instantánea de la canción actual (trozo, instrumento y aspecto) como tramo. */
+function snapshotSegment(prev?: Segment): Segment | null {
+  if (!score) return null;
+  const music = { ...project.music };
+  if (music.duration <= 0) music.duration = Math.min(SEGMENT_SECONDS, score.duration - music.start);
+  return {
+    id: prev?.id ?? segmentId(),
+    name: prev?.name ?? (project.style.title || score.name || ''),
+    score: trimScore(score, music),
+    source: project.source,
+    music,
+    sound: { ...project.sound },
+    style: { ...project.style, colors: [...project.style.colors] },
+  };
+}
+function compChanged(): void {
+  renderCompList();
+  drawFrame();
+  persist();
+}
+function addSegment(): void {
+  const seg = snapshotSegment();
+  if (!seg) {
+    $('compInfo').textContent = 'Carga primero una canción (o usa el ejemplo).';
+    return;
+  }
+  comp.segments.push(seg);
+  comp.enabled = true;
+  selSeg = seg.id;
+  syncCompControls();
+  compChanged();
+}
+/** Carga un tramo en la vista previa (su canción, su trozo, su instrumento y su aspecto). */
+function viewSegment(seg: Segment): void {
+  stop();
+  selSeg = seg.id;
+  score = seg.score;
+  project = {
+    ...project,
+    name: seg.name || project.name,
+    source: seg.source,
+    music: { ...seg.music },
+    sound: { ...seg.sound },
+    style: { ...seg.style, colors: [...seg.style.colors] },
+  };
+  instrument = null;
+  t = 0;
+  renderTracks();
+  $('songName').textContent = `${seg.name || score.name} · tramo ${comp.segments.indexOf(seg) + 1}`;
+  $('transcribeBox').hidden = true;
+  syncControls();
+  rebuild();
+  void prepareMode();
+  compChanged();
+}
+function updateSegment(seg: Segment): void {
+  const i = comp.segments.indexOf(seg);
+  const fresh = snapshotSegment(seg);
+  if (i < 0 || !fresh) return;
+  comp.segments[i] = fresh;
+  compChanged();
+}
+function renderCompList(): void {
+  const list = $('compList');
+  const tl = buildTimeline(comp);
+  list.innerHTML = '';
+  comp.segments.forEach((seg, k) => {
+    const li = document.createElement('li');
+    li.className = seg.id === selSeg ? 'sel' : '';
+    const ts = tl.segments[k];
+    const inst = INSTRUMENTS.find((x) => x.id === seg.sound.instrument)?.name ?? seg.sound.instrument;
+    const st = comp.vary ? segmentStyle(comp, seg, k) : seg.style;
+    li.innerHTML = `<span class="num">${k + 1}</span><input class="name" type="text" placeholder="Nombre de la canción" value="${seg.name.replace(/"/g, '&quot;')}" /><span class="meta">${mmssd(seg.music.start)}–${mmssd(seg.music.start + seg.music.duration)} de ${seg.score.name} · ${ts.hits.length} notas · ${fmt(ts.duration)} s · ${inst} · ${st.ballStyle3d}, teclas ${st.keyLook}</span><span class="acts"><button type="button" class="btn small" data-a="view" title="Ver este tramo en la vista previa">Ver</button><button type="button" class="btn small" data-a="upd" title="Guardar en este tramo lo que hay ahora en la vista previa">Actualizar</button><button type="button" class="btn small" data-a="up" title="Subir">↑</button><button type="button" class="btn small" data-a="down" title="Bajar">↓</button><button type="button" class="btn small" data-a="del" title="Quitar">✕</button></span>`;
+    li.querySelector<HTMLInputElement>('.name')!.addEventListener('change', (e) => {
+      seg.name = (e.target as HTMLInputElement).value.trim();
+      drawFrame();
+      persist();
+    });
+    li.querySelector('.acts')!.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).dataset.a;
+      if (a === 'view') viewSegment(seg);
+      else if (a === 'upd') updateSegment(seg);
+      else if (a === 'del') {
+        comp.segments.splice(k, 1);
+        if (selSeg === seg.id) selSeg = null;
+        compChanged();
+      } else if (a === 'up' && k > 0) {
+        comp.segments.splice(k - 1, 2, comp.segments[k], comp.segments[k - 1]);
+        compChanged();
+      } else if (a === 'down' && k < comp.segments.length - 1) {
+        comp.segments.splice(k, 2, comp.segments[k + 1], comp.segments[k]);
+        compChanged();
+      }
+    });
+    list.appendChild(li);
+  });
+  $('compInfo').textContent = comp.segments.length
+    ? `${describeTimeline(tl)}${comp.enabled ? '' : ' · (desactivada: el vídeo será la canción actual)'}`
+    : 'Sin tramos: carga una canción, elige su trozo (8–10 s, el estribillo) y pulsa «Añadir».';
+  $('export').textContent =
+    comp.enabled && comp.segments.length
+      ? `Crear la compilación (${comp.segments.length} tramos)`
+      : 'Crear vídeo MP4';
+}
+/** Comparativa: la canción actual con varios instrumentos, un tramo por instrumento. */
+function showInstrumentPick(): void {
+  const box = $('compInstPick');
+  if (!box.hidden) {
+    box.hidden = true;
+    return;
+  }
+  const chosen = new Set(['piano', 'marimba', 'kalimba', 'caja-de-musica', '8-bit', 'vibrafono']);
+  box.innerHTML =
+    INSTRUMENTS.map(
+      (i) =>
+        `<label><input type="checkbox" value="${i.id}" ${chosen.has(i.id) ? 'checked' : ''} /> ${i.name}</label>`,
+    ).join('') +
+    `<div class="btns"><button type="button" class="btn rec" id="compInstGo">Crear un tramo por instrumento</button></div>`;
+  box.hidden = false;
+  $('compInstGo').addEventListener('click', () => {
+    const ids = [...box.querySelectorAll<HTMLInputElement>('input:checked')].map((x) => x.value);
+    const base = snapshotSegment();
+    if (!base || !ids.length) {
+      $('compInfo').textContent = 'Carga una canción y marca al menos un instrumento.';
+      return;
+    }
+    for (const id of ids) {
+      const name = INSTRUMENTS.find((x) => x.id === id)?.name ?? id;
+      comp.segments.push({ ...base, id: segmentId(), name, sound: { ...base.sound, instrument: id } });
+    }
+    comp.enabled = true;
+    comp.labels = 'numero+nombre';
+    comp.title = comp.title || '¿Cuál suena mejor?';
+    box.hidden = true;
+    syncCompControls();
+    compChanged();
+  });
+}
+function syncCompControls(): void {
+  $<HTMLInputElement>('compEnabled').checked = comp.enabled;
+  $<HTMLInputElement>('compTitle').value = comp.title;
+  $<HTMLSelectElement>('compLabels').value = comp.labels;
+  $<HTMLSelectElement>('compTransition').value = comp.transition;
+  $<HTMLInputElement>('compGap').value = String(comp.gap);
+  $('compGapV').textContent = `${fmt(comp.gap, 2)} s`;
+  $<HTMLInputElement>('compTail').value = String(comp.tail);
+  $('compTailV').textContent = `${fmt(comp.tail, 1)} s`;
+  $<HTMLInputElement>('compVary').checked = comp.vary;
+  $<HTMLInputElement>('compOutro').value = comp.outro.replace(/\n/g, ' / ');
+  $<HTMLInputElement>('compOutroSeconds').value = String(comp.outroSeconds);
+  $('compOutroSecondsV').textContent = `${fmt(comp.outroSeconds, 1)} s`;
+}
+function bindCompilation(): void {
+  $('compAdd').addEventListener('click', addSegment);
+  $('compInstruments').addEventListener('click', showInstrumentPick);
+  $('compEnabled').addEventListener('change', (e) => {
+    comp.enabled = (e.target as HTMLInputElement).checked;
+    compChanged();
+  });
+  $('compTitle').addEventListener('input', (e) => {
+    comp.title = (e.target as HTMLInputElement).value;
+    drawFrame();
+    persist();
+  });
+  $('compLabels').addEventListener('change', (e) => {
+    comp.labels = (e.target as HTMLSelectElement).value as Compilation['labels'];
+    drawFrame();
+    persist();
+  });
+  $('compTransition').addEventListener('change', (e) => {
+    comp.transition = (e.target as HTMLSelectElement).value as Compilation['transition'];
+    persist();
+  });
+  $('compGap').addEventListener('input', (e) => {
+    comp.gap = +(e.target as HTMLInputElement).value;
+    syncCompControls();
+    compChanged();
+  });
+  $('compTail').addEventListener('input', (e) => {
+    comp.tail = +(e.target as HTMLInputElement).value;
+    syncCompControls();
+    compChanged();
+  });
+  $('compVary').addEventListener('change', (e) => {
+    comp.vary = (e.target as HTMLInputElement).checked;
+    compChanged();
+  });
+  $('compOutro').addEventListener('input', (e) => {
+    comp.outro = (e.target as HTMLInputElement).value
+      .split('/')
+      .map((l) => l.trim())
+      .join('\n');
+    persist();
+  });
+  $('compOutroSeconds').addEventListener('input', (e) => {
+    comp.outroSeconds = +(e.target as HTMLInputElement).value;
+    syncCompControls();
+    compChanged();
+  });
+  syncCompControls();
+  renderCompList();
 }
 
 // ---------- controles ----------
@@ -699,6 +949,7 @@ const CTLS: Ctl[] = [
   strCtl('instrument', so as never, 'instrument', 'sound'),
   numCtl('volume', so as never, 'volume', 'sound', (v) => `${Math.round(v * 100)} %`),
   numCtl('reverb', so as never, 'reverb', 'sound', (v) => `${Math.round(v * 100)} %`),
+  numCtl('click', so as never, 'click', 'sound', (v) => `${Math.round(v * 100)} %`),
   strCtl('sustain', so as never, 'sustain', 'sound'),
   strCtl('mode', st as never, 'mode', 'style'),
   strCtl('colorMode', st as never, 'colorMode', 'style'),
@@ -748,6 +999,8 @@ const CTLS: Ctl[] = [
   strCtl('ballColor2', st as never, 'ballColor2', 'style'),
   numCtl('trail3d', st as never, 'trail3d', 'style', (v) => `${Math.round(v * 100)} %`),
   strCtl('railColor', st as never, 'railColor', 'style'),
+  strCtl('keyLook', st as never, 'keyLook', 'style'),
+  strCtl('railStyle', st as never, 'railStyle', 'style'),
   numCtl('seed', st as never, 'seed', 'style', (v) => `#${v}`),
   numCtl('bloom', st as never, 'bloom', 'style', (v) => `${Math.round(v * 100)} %`),
   boolCtl('counter', st as never, 'counter', 'style'),
@@ -975,6 +1228,7 @@ function bind(): void {
       $('exportMsg').textContent = 'No se pudo compartir; usa “Guardar MP4”.';
   });
   $('saveProj').addEventListener('click', () => void saveProject());
+  bindCompilation();
   $('openFolder').addEventListener('click', () => void desktop()?.showInFolder(lastSavedPath));
   const d = desktop();
   if (d) {
@@ -1134,6 +1388,16 @@ function start(): void {
     },
     get env() {
       return previewEnv;
+    },
+    /** compilación: añadir la canción actual como tramo y leer el estado */
+    addSegment,
+    get comp() {
+      return comp;
+    },
+    setComp(o: Partial<Compilation>) {
+      comp = { ...comp, ...o };
+      syncCompControls();
+      compChanged();
     },
   };
 }

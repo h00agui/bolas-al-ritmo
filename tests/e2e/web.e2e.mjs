@@ -107,7 +107,53 @@ if (!process.argv.includes('--no-export')) {
     return btoa(s);
   });
   if (b64) fs.writeFileSync('out/web_export_3d.mp4', Buffer.from(b64, 'base64'));
-  await page.evaluate(() => window.__bolas.setMusic({ duration: 30 }));
+  // compilación: dos tramos cortos de la misma canción con instrumentos distintos, rótulos y cierre
+  const t1 = Date.now();
+  await page.evaluate(() => {
+    const b = window.__bolas;
+    b.setMusic({ start: 0, duration: 2.5 });
+    b.addSegment();
+    b.setMusic({ start: 8, duration: 2.5 });
+    b.addSegment();
+    b.comp.segments[0].name = 'Tramo uno';
+    b.comp.segments[1].name = 'Tramo dos';
+    b.comp.segments[1].sound.instrument = 'marimba';
+    b.setComp({
+      enabled: true,
+      labels: 'numero+nombre',
+      outro: 'Comenta',
+      outroSeconds: 1,
+      gap: 0.3,
+      tail: 1,
+    });
+    b.exportVideo();
+  });
+  await page.waitForFunction(
+    () => window.__bolas.lastResult || /No se pudo/.test(document.getElementById('exportMsg').textContent),
+    { timeout: 900000 },
+  );
+  const compInfo = await page.evaluate(() => ({
+    msg: document.getElementById('exportMsg').textContent,
+    n: window.__bolas.comp.segments.length,
+    secs: window.__bolas.comp.segments.map((s) => s.score.notes.length),
+  }));
+  console.log('export compilación:', compInfo.msg, `(${((Date.now() - t1) / 1000).toFixed(1)} s)`, compInfo);
+  if (!/Listo/.test(compInfo.msg)) throw new Error('la compilación no se exportó: ' + compInfo.msg);
+  if (compInfo.n !== 2 || compInfo.secs.some((n) => n < 3))
+    throw new Error('los tramos no guardan sus notas');
+  const b64c = await page.evaluate(async () => {
+    const r = window.__bolas.lastResult;
+    const buf = new Uint8Array(await r.blob.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < buf.length; i += 0x8000)
+      s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return btoa(s);
+  });
+  fs.writeFileSync('out/web_export_comp.mp4', Buffer.from(b64c, 'base64'));
+  await page.evaluate(() => {
+    window.__bolas.setComp({ enabled: false, segments: [] });
+    window.__bolas.setMusic({ start: 0, duration: 30 });
+  });
 }
 await page.evaluate(() => window.__bolas.setMode('platforms'));
 

@@ -532,3 +532,89 @@ input[type='checkbox'] {
     transition: none;
   }
 }
+
+/* compilación de tramos */
+.segs {
+  list-style: none;
+  margin: 10px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.segs li {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.segs li.sel {
+  outline: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+.segs .num {
+  font-weight: 800;
+  font-size: 18px;
+  opacity: 0.7;
+  text-align: center;
+}
+.segs .name {
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.segs .name:focus {
+  outline: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.segs .meta {
+  font-size: 12px;
+  opacity: 0.65;
+  grid-column: 2;
+}
+.segs .acts {
+  display: flex;
+  gap: 4px;
+  grid-row: 1 / span 2;
+  grid-column: 3;
+}
+.segs .acts button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  margin-top: 8px;
+}
+.pick label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.pick .btns {
+  width: 100%;
+  margin-top: 6px;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+@media (max-width: 760px) {
+  .grid2 {
+    grid-template-columns: 1fr;
+  }
+}
