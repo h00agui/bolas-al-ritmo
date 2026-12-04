@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "build:artifact": "npm run assets && BASE_PATH=./ VITE_ASSETS_B64=1 vite build && node scripts/b64-assets.mjs dist",
     "build": "npm run assets && tsc --noEmit && vite build",
     "preview": "vite preview",
     "assets": "node scripts/sync-assets.mjs",

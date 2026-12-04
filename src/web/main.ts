@@ -1,4 +1,5 @@
 // Web "Bolas al ritmo": estado, controles, vista previa con sonido y exportación.
+import './b64assets.ts';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';

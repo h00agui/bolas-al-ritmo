@@ -1,5 +1,6 @@
 // Worker de transcripción: audio mono a 22050 Hz -> notas, con Basic Pitch (TensorFlow.js).
 // Se carga bajo demanda (tfjs pesa) y corre fuera del hilo principal para no congelar la web.
+import '../b64assets.ts';
 export interface TranscribeRequest {
   type: 'transcribe';
   id: number;

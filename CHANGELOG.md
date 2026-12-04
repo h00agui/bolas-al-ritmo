@@ -1,5 +1,9 @@
 # Cambios
 
+## Sin publicar
+
+- `npm run build:artifact`: build de la web para publicarla como artefacto de Claude (rutas relativas y binarios en base64 con extensión `.txt`, decodificados al vuelo por `src/web/b64assets.ts`).
+
 ## 0.8.0 — 2026-11-19
 
 - **Elementos de tubería según la música**: además de ondas y horquillas, las tuberías hacen **rizos** (loopings), **hélices** (vórtices en 3D que salen hacia la cámara dando vueltas) y **vórtices planos** (espirales que se cierran hacia el centro y salen cruzando por delante). Qué aparece depende del hueco entre notas y del carácter de lo que viene después: música viva → rizos; tranquila → hélices y vórtices.

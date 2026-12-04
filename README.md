@@ -103,6 +103,8 @@ Añade una entrada a `src/core/audio/catalog.js` con el nombre del instrumento G
 
 La web es estática (carpeta `dist/`), así que también vale cualquier otro hosting de archivos estáticos.
 
+**Como artefacto de Claude** (para probarla sin instalar nada): `npm run build:artifact` genera `dist/` con rutas relativas y los binarios (`.pack`, `.bin`, `.mid`) en base64 con extensión `.txt`, que es lo que el servidor de artefactos puede servir (`src/web/b64assets.ts` los decodifica al vuelo); luego se publica la carpeta con la herramienta de artefactos. La exportación usa la capacidad `downloads` del artefacto para entregar el MP4.
+
 ## Estructura
 
 ```
