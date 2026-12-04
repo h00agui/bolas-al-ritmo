@@ -37,6 +37,14 @@ app.whenReady().then(async () => {
     );
     console.log('SMOKE youtube enlace malo →', ytErr);
     if (!/YouTube/.test(ytErr)) throw new Error('el puente de YouTube no valida el enlace');
+    // Actualizaciones: en desarrollo el estado es 'dev' y la fila de la cabecera muestra la versión
+    const upd = await win.webContents.executeJavaScript(
+      "window.bolasDesktop.updateState().then((s) => JSON.stringify({ s, row: document.getElementById('updText').textContent, hidden: document.getElementById('updater').hidden }))",
+    );
+    console.log('SMOKE actualizaciones', upd);
+    const u = JSON.parse(upd);
+    if (u.s.phase !== 'dev' || u.hidden || !/Versión \d/.test(u.row))
+      throw new Error('la fila de actualizaciones no refleja el estado');
     const img = await win.webContents.capturePage();
     require('node:fs').writeFileSync('out/app_smoke.png', img.toPNG());
     console.log('SMOKE OK');

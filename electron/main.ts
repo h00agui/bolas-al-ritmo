@@ -2,6 +2,7 @@
 // archivo y actualizaciones automáticas desde las Releases de GitHub.
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import type { UpdateState } from './preload';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -97,7 +98,7 @@ function buildMenu(): void {
     {
       label: 'Ayuda',
       submenu: [
-        { label: 'Buscar actualizaciones', click: () => void checkUpdates(true) },
+        { label: 'Buscar actualizaciones', click: () => void checkUpdates('menu') },
         {
           label: 'Actualizar el descargador de YouTube (yt-dlp)',
           click: () =>
@@ -109,7 +110,7 @@ function buildMenu(): void {
           label: 'Código en GitHub',
           click: () => void shell.openExternal('https://github.com/h00agui/bolas-al-ritmo'),
         },
-        { label: `Versión ${app.getVersion()}`, enabled: false },
+        { label: `Versión ${APP_VERSION}`, enabled: false },
       ],
     },
   ];
@@ -156,29 +157,58 @@ ipcMain.handle('open-file', async () => {
 });
 
 // ---------- actualizaciones ----------
-let updateNotified = false;
-async function checkUpdates(manual: boolean): Promise<void> {
-  if (!app.isPackaged) {
-    if (manual)
-      await dialog.showMessageBox({ message: 'Las actualizaciones solo funcionan en la versión instalada.' });
-    return;
+// Solo la versión instalada (Setup) se actualiza sola; la portable no, y en desarrollo no hay nada que comprobar.
+const isPortable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+// en desarrollo app.getVersion() devuelve la de Electron; la del proyecto llega por npm
+const APP_VERSION = app.isPackaged ? app.getVersion() : (process.env.npm_package_version ?? app.getVersion());
+let updState: UpdateState = {
+  phase: !app.isPackaged ? 'dev' : isPortable ? 'portable' : 'idle',
+  current: APP_VERSION,
+};
+let updSource: 'auto' | 'menu' | 'button' = 'auto';
+function setUpd(patch: Partial<UpdateState>): void {
+  updState = { ...updState, ...patch };
+  win?.webContents.send('update-state', updState);
+}
+async function checkUpdates(source: 'auto' | 'menu' | 'button'): Promise<UpdateState> {
+  if (updState.phase === 'dev' || updState.phase === 'portable') {
+    if (source === 'menu')
+      await dialog.showMessageBox({
+        message:
+          updState.phase === 'dev'
+            ? 'Las actualizaciones solo funcionan en la versión instalada.'
+            : 'La versión portable no se actualiza sola: descarga la nueva desde GitHub.',
+      });
+    return updState;
   }
+  if (updState.phase === 'checking' || updState.phase === 'downloading' || updState.phase === 'ready')
+    return updState;
+  updSource = source;
+  setUpd({ phase: 'checking', message: undefined });
   try {
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     const r = await autoUpdater.checkForUpdates();
-    if (manual && !r?.updateInfo) await dialog.showMessageBox({ message: 'No hay actualizaciones.' });
+    if (!r?.isUpdateAvailable) {
+      setUpd({ phase: 'none', latest: r?.updateInfo.version });
+      if (source === 'menu') await dialog.showMessageBox({ message: 'No hay actualizaciones.' });
+    } else setUpd({ phase: 'downloading', latest: r.updateInfo.version, percent: 0 });
   } catch (e) {
-    if (manual)
+    setUpd({ phase: 'error', message: (e as Error).message });
+    if (source === 'menu')
       await dialog.showMessageBox({
         type: 'warning',
         message: `No se pudo comprobar: ${(e as Error).message}`,
       });
   }
+  return updState;
 }
+autoUpdater.on('download-progress', (p) =>
+  setUpd({ phase: 'downloading', percent: Math.max(0, Math.min(100, Math.round(p.percent))) }),
+);
 autoUpdater.on('update-downloaded', (info) => {
-  if (updateNotified) return;
-  updateNotified = true;
+  setUpd({ phase: 'ready', latest: info.version, percent: 100 });
+  if (updSource === 'button') return; // el usuario lo ve en la propia ventana
   void dialog
     .showMessageBox({
       type: 'info',
@@ -189,15 +219,25 @@ autoUpdater.on('update-downloaded', (info) => {
     })
     .then((r) => r.response === 0 && autoUpdater.quitAndInstall());
 });
-autoUpdater.on('update-available', (info) =>
-  win?.webContents.send('update', `Descargando la versión ${info.version}…`),
+autoUpdater.on('error', (e) => {
+  if (updState.phase === 'checking' || updState.phase === 'downloading')
+    setUpd({ phase: 'error', message: e.message });
+});
+ipcMain.on('app-version', (e) => (e.returnValue = APP_VERSION));
+ipcMain.handle('update-state', () => updState);
+ipcMain.handle('check-updates', () => checkUpdates('button'));
+ipcMain.handle('install-update', () => {
+  if (updState.phase === 'ready') autoUpdater.quitAndInstall();
+});
+ipcMain.handle('open-releases', () =>
+  shell.openExternal('https://github.com/h00agui/bolas-al-ritmo/releases/latest'),
 );
 
 app.whenReady().then(() => {
   serveDist();
   buildMenu();
   createWindow();
-  setTimeout(() => void checkUpdates(false), 4000);
+  setTimeout(() => void checkUpdates('auto'), 4000);
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit());

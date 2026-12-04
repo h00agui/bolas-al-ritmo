@@ -92,6 +92,21 @@ code {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.chip.updater {
+  gap: 10px;
+  padding-right: 4px;
+}
+.chip.updater .btn.small {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
 .chip i {
   width: 9px;
   height: 9px;

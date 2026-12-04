@@ -25,6 +25,14 @@ function getDownloads(): Promise<ClaudeDownloads | null> {
 
 export type SaveResult = 'saved' | 'declined' | 'busy' | 'error';
 
+export interface UpdateState {
+  phase: 'dev' | 'portable' | 'idle' | 'checking' | 'none' | 'downloading' | 'ready' | 'error';
+  current: string;
+  latest?: string;
+  percent?: number;
+  message?: string;
+}
+
 export interface DesktopBridge {
   version: string;
   saveFile(
@@ -37,7 +45,12 @@ export interface DesktopBridge {
   youtubeAudio?(url: string): Promise<{ name: string; title: string; data: Uint8Array }>;
   onYoutubeProgress?(cb: (text: string) => void): void;
   onMenu(cb: (action: string) => void): void;
-  onUpdate(cb: (text: string) => void): void;
+  /** actualizaciones de la app (versiones recientes) */
+  updateState?(): Promise<UpdateState>;
+  checkUpdates?(): Promise<UpdateState>;
+  installUpdate?(): Promise<void>;
+  openReleases?(): Promise<void>;
+  onUpdateState?(cb: (state: UpdateState) => void): void;
 }
 
 /** Puente con la aplicación de escritorio (Electron), si la web corre dentro de ella. */

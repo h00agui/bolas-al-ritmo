@@ -1,7 +1,8 @@
 # Cambios
 
-## Sin publicar
+## 0.8.1 — 2026-12-04
 
+- **Botón de actualizar en la app de escritorio**: fila _Versión x · Buscar actualizaciones_ en la cabecera, con el progreso de la descarga y un botón _Reiniciar e instalar_ cuando la versión nueva está lista (la portable enlaza a la página de descargas).
 - `npm run build:artifact`: build de la web para publicarla como artefacto de Claude (rutas relativas y binarios en base64 con extensión `.txt`, decodificados al vuelo por `src/web/b64assets.ts`).
 
 ## 0.8.0 — 2026-11-19

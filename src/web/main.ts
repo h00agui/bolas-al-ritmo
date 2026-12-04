@@ -14,7 +14,17 @@ import { VIDEO_H as H, VIDEO_W as W } from '@core/types.ts';
 import type { Hit, MusicSettings, Score, SoundSettings } from '@core/types.ts';
 import { LivePlayer, fetchInstrument } from './audio.ts';
 import { exportVideo, type ExportResult } from './export.ts';
-import { canShareFiles, desktop, lastSavedPath, saveFile, shareFile, slug, stripExt } from './files.ts';
+import {
+  canShareFiles,
+  desktop,
+  lastSavedPath,
+  saveFile,
+  shareFile,
+  slug,
+  stripExt,
+  type DesktopBridge,
+  type UpdateState,
+} from './files.ts';
 import { drawRoll, drawTicks } from './pianoroll.ts';
 import { DEFAULT_TRANSCRIBE, decodeForModel, transcribe, type TranscribeOptions } from './transcribe.ts';
 
@@ -353,6 +363,64 @@ async function loadFromYoutube(url: string): Promise<void> {
     $('songName').textContent = `No se pudo bajar el audio: ${msg}`;
   }
 }
+/** Fila «Versión x · Buscar actualizaciones» de la app de escritorio: refleja el estado del actualizador. */
+function setupUpdater(d: DesktopBridge): void {
+  if (!d.updateState || !d.checkUpdates) return;
+  const box = $('updater');
+  const text = $('updText');
+  const btn = $<HTMLButtonElement>('updBtn');
+  box.hidden = false;
+  const render = (s: UpdateState): void => {
+    btn.disabled = false;
+    btn.hidden = false;
+    btn.classList.toggle('rec', s.phase === 'ready');
+    const v = `Versión ${s.current}`;
+    switch (s.phase) {
+      case 'dev':
+        text.textContent = `${v} (desarrollo)`;
+        btn.hidden = true;
+        break;
+      case 'portable':
+        text.textContent = `${v} · la portable no se actualiza sola`;
+        btn.textContent = 'Descargar la última';
+        btn.onclick = () => void d.openReleases?.();
+        break;
+      case 'checking':
+        text.textContent = `${v} · buscando…`;
+        btn.textContent = 'Buscar actualizaciones';
+        btn.disabled = true;
+        break;
+      case 'none':
+        text.textContent = `${v} · es la última`;
+        btn.textContent = 'Volver a buscar';
+        btn.onclick = check;
+        break;
+      case 'downloading':
+        text.textContent = `Descargando la versión ${s.latest}… ${s.percent ?? 0} %`;
+        btn.textContent = 'Descargando';
+        btn.disabled = true;
+        break;
+      case 'ready':
+        text.textContent = `Versión ${s.latest} descargada`;
+        btn.textContent = 'Reiniciar e instalar';
+        btn.onclick = () => void d.installUpdate?.();
+        break;
+      case 'error':
+        text.textContent = `No se pudo actualizar: ${s.message ?? 'error'}`;
+        btn.textContent = 'Reintentar';
+        btn.onclick = check;
+        break;
+      default:
+        text.textContent = v;
+        btn.textContent = 'Buscar actualizaciones';
+        btn.onclick = check;
+    }
+  };
+  const check = (): void => void d.checkUpdates!().then(render);
+  d.onUpdateState?.(render);
+  void d.updateState().then(render);
+}
+
 async function openFromDesktop(): Promise<void> {
   const f = await desktop()?.openFile();
   if (!f) return;
@@ -906,7 +974,7 @@ function bind(): void {
       if (action === 'open') void openFromDesktop();
       if (action === 'youtube') $('ytUrl').focus();
     });
-    d.onUpdate((text) => ($('statusText').textContent = text));
+    setupUpdater(d);
     d.onYoutubeProgress?.((text) => busy(text));
     $('openAny').hidden = false;
     $('openAny').addEventListener('click', () => void openFromDesktop());
